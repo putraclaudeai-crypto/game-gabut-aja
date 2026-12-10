@@ -16,7 +16,7 @@ canvas{position:fixed;inset:0;display:block}
 .btn:active{background:var(--acc)}
 #jump{right:20px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
 #cam{right:100px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
-#jb,#lobby{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(43,35,64,.45);z-index:5}#lobby>div{background:var(--hud);border:3px solid var(--ink);border-radius:20px;padding:20px;width:min(300px,85vw);text-align:center}#lobby button,#lobby input{font:800 16px "Baloo 2",sans-serif;width:100%;margin-top:8px;padding:10px;border-radius:12px;border:2px solid var(--ink);box-sizing:border-box;color:#2b2340;background:#fff}#lobby button{background:var(--acc)}#lobby input{text-transform:uppercase;text-align:center;letter-spacing:4px}#msg{min-height:20px;font-size:13px;margin-top:6px}
+#jb,#lobby{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(43,35,64,.45);z-index:5}#lobby>div{background:var(--hud);border:3px solid var(--ink);border-radius:20px;padding:20px;width:min(300px,85vw);text-align:center}#lobby button,#lobby input{font:800 16px "Baloo 2",sans-serif;width:100%;margin-top:8px;padding:10px;border-radius:12px;border:2px solid var(--ink);box-sizing:border-box;color:#2b2340;background:#fff}#lobby button{background:var(--acc)}#lobby button:disabled{opacity:.45}#lobby .alt{background:#fff}#lobby .sub{margin-top:6px;font-weight:800}#lobby label{display:block;text-align:left;font-size:13px;font-weight:600;margin-top:8px}#lobby label input{margin-top:2px}#msg{min-height:20px;font-size:13px;margin-top:6px}
 #jk{position:fixed;border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%)}
 #jb{width:110px;height:110px;border:3px solid var(--ink);background:var(--hud);opacity:.6}
 #jk{width:48px;height:48px;background:var(--acc);border:3px solid var(--ink)}
@@ -24,7 +24,9 @@ canvas{position:fixed;inset:0;display:block}
 <div id="hint"><b>Pulau Anime</b> <span id="cnt"></span><br>WASD/joystick kiri gerak · geser layar putar kamera · scroll/V ganti kamera</div>
 <button class="btn" id="cam">Kamera</button><button class="btn" id="jump">Lompat</button>
 <div id="jb"></div><div id="jk"></div>
-<div id="lobby"><div><b style="font-size:22px">Pulau Anime</b><button id="bHost">Buat room</button><input id="kode" maxlength="4" placeholder="KODE"><button id="bJoin">Gabung room</button><button id="bSolo">Main sendiri</button><div id="msg"></div></div></div>
+<div id="lobby"><div><b style="font-size:22px">Pulau Anime</b><div id="auth"><div id="vLogin"><div class="sub">Login ke akunmu</div><input id="lUser" placeholder="Username" maxlength="16" autocomplete="username"><input id="lPass" type="password" placeholder="Password" autocomplete="current-password"><button id="bLogin">Login</button><button id="toReg" class="alt">Belum punya akun? Daftar</button></div><div id="vReg" style="display:none"><div class="sub">Buat akun baru</div><label>Nama in-game (tampil di atas kepala)<input id="rNick" maxlength="18" placeholder="Contoh: Putra Sang Naga"></label><label>Username untuk login<input id="rUser" maxlength="16" autocomplete="username" placeholder="huruf, angka, _"></label><label>Password untuk login<input id="rPass" type="password" autocomplete="new-password" placeholder="minimal 6 karakter"></label><button id="bReg">Daftar</button><button id="toLogin" class="alt">Sudah punya akun? Login</button></div></div><div id="acct" style="display:none"><div id="who" style="margin:8px 0"></div><button id="bPlay">Main</button><button id="bOut" class="alt">Keluar akun</button></div><div id="msg"></div></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -77,30 +79,42 @@ mk(new THREE.BoxGeometry(1.1,.35,1.1),toon(0xff7eb6),0,.55,.05,1.05,head);
 [-.22,.22].forEach(x=>mk(new THREE.BoxGeometry(.15,.3,.05),toon(0x2b2340),x,.02,-.51,0,head));
 const legs=[-.3,.3].map(x=>mk(new THREE.BoxGeometry(.45,.6,.5),toon(0x3d3b6e),x,.3,0,1.06,G));return{G,body,legs,w:0}}
 const me=makeChar(0x6c8cff),P=me.G,body=me.body,legs=me.legs;
-// multiplayer (server relay MQTT, kode room) — jalan di WiFi beda / data seluler
+// ===== TEMPEL CONFIG FIREBASE DI SINI (ganti null) =====
+const FIREBASE_CONFIG={apiKey:"AIzaSyD2YLKxUTF8xPEKsVDkGgp_NEZe867s80c",authDomain:"gamegabut-d8f54.firebaseapp.com",projectId:"gamegabut-d8f54",storageBucket:"gamegabut-d8f54.firebasestorage.app",messagingSenderId:"895035018330",appId:"1:895035018330:web:8db318df45267bcd22dc63",measurementId:"G-RP5Z88D9RR"};
+// multiplayer: 1 server dunia untuk semua pemain (relay MQTT)
 const others={},COLS=[0xff6b6b,0xffb84d,0x5cd68a,0x4fc3f7,0xb07aff,0xffe066],tmp=new THREE.Vector3(),cnt=document.getElementById('cnt');
-const BROKER='wss://broker.emqx.io:8084/mqtt',TP='pulauanime/v1/';
-let cli=null,myId=null,code='',states={},seenAt={},sendT=0,lastCnt=-1;
-const lob=document.getElementById('lobby'),msg=document.getElementById('msg'),kode=document.getElementById('kode');
-function put(k,p){if(Array.isArray(p)&&p.length>=5&&p.every(Number.isFinite)){states[k]=p;seenAt[k]=performance.now()}}
-function ready(c){code=c;lob.style.display='none';lastCnt=-1}
+const BROKER='wss://broker.emqx.io:8084/mqtt',TP='pulauanime/v1/world/';
+let cli=null,myId=null,myName='',states={},names={},seenAt={},sendT=0,lastCnt=-1;
+const $=id=>document.getElementById(id),lob=$('lobby'),msg=$('msg'),who=$('who'),bPlay=$('bPlay');
+function put(k,d){if(d&&Array.isArray(d.p)&&d.p.length>=5&&d.p.every(Number.isFinite)){states[k]=d.p;names[k]=(typeof d.n==='string'&&d.n.trim()?d.n:'Pemain').slice(0,18);seenAt[k]=performance.now()}}
+function tag(t){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');x.font='800 30px "Baloo 2",sans-serif';const w=Math.min(240,x.measureText(t).width+28);
+x.fillStyle='rgba(43,35,64,.75)';x.beginPath();x.roundRect?x.roundRect(128-w/2,8,w,48,24):x.rect(128-w/2,8,w,48);x.fill();x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(t,128,33);
+const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));sp.scale.set(3,.75,1);sp.position.y=3.5;return sp}
 function fail(t){msg.textContent=t;lob.style.display='flex';if(cli){cli.end(true);cli=null}myId=null;states={}}
-function start(c){c=c.trim().toUpperCase();if(!/^[A-Z0-9]{4}$/.test(c))return msg.textContent='Kode room harus 4 huruf/angka';if(typeof mqtt==='undefined')return msg.textContent='Gagal memuat, cek internet lalu muat ulang';
-msg.textContent='Menyambung…';const id=Math.random().toString(36).slice(2,10);
+// akun (Firebase Auth, username + password)
+const ERR={'auth/email-already-in-use':'Username sudah dipakai','auth/invalid-credential':'Username atau password salah','auth/invalid-login-credentials':'Username atau password salah','auth/wrong-password':'Username atau password salah','auth/user-not-found':'Username atau password salah','auth/weak-password':'Password minimal 6 karakter','auth/operation-not-allowed':'Aktifkan Email/Password di Firebase dulu','auth/configuration-not-found':'Aktifkan Email/Password di Firebase dulu','auth/too-many-requests':'Terlalu banyak percobaan, tunggu sebentar','auth/network-request-failed':'Tidak ada internet'};
+function showAcct(u){if(u){myName=(u.displayName||u.email.split('@')[0]).slice(0,18);who.textContent='Halo, '+myName+'!';$('auth').style.display='none';$('acct').style.display='block'}else{$('auth').style.display='block';$('acct').style.display='none'}msg.textContent=''}
+function cred(u,p){u=u.trim();if(!/^[A-Za-z0-9_]{3,16}$/.test(u)){msg.textContent='Username 3–16 karakter: huruf, angka, atau _';return null}if(p.length<6){msg.textContent='Password minimal 6 karakter';return null}return{e:u.toLowerCase()+'@pulauanime.game',p}}
+const view=r=>{$('vLogin').style.display=r?'none':'block';$('vReg').style.display=r?'block':'none';msg.textContent=''};
+$('toReg').onclick=()=>view(1);$('toLogin').onclick=()=>view(0);
+const oops=e=>{msg.textContent=ERR[e.code]||('Gagal: '+(e.code||e.message))};
+if(!FIREBASE_CONFIG||typeof firebase==='undefined'){msg.textContent='Firebase belum diatur: tempel config di FIREBASE_CONFIG.';['bLogin','bReg'].forEach(i=>$(i).disabled=true)}
+else{firebase.initializeApp(FIREBASE_CONFIG);const fa=firebase.auth();fa.onAuthStateChanged(showAcct);
+$('bLogin').onclick=()=>{const c=cred($('lUser').value,$('lPass').value);if(!c)return;msg.textContent='Masuk…';fa.signInWithEmailAndPassword(c.e,c.p).catch(oops)};
+$('bReg').onclick=()=>{const nick=$('rNick').value.trim().replace(/\s+/g,' ');if(nick.length<2){msg.textContent='Nama in-game minimal 2 karakter';return}const c=cred($('rUser').value,$('rPass').value);if(!c)return;msg.textContent='Membuat akun…';fa.createUserWithEmailAndPassword(c.e,c.p).then(r=>r.user.updateProfile({displayName:nick}).then(()=>showAcct(r.user))).catch(oops)};
+$('bOut').onclick=()=>fa.signOut().then(()=>view(0))}
+bPlay.onclick=()=>{if(typeof mqtt==='undefined')return msg.textContent='Gagal memuat, cek internet lalu muat ulang';msg.textContent='Menyambung ke server…';bPlay.disabled=true;const id=Math.random().toString(36).slice(2,10);
 cli=mqtt.connect(BROKER,{clientId:'pa_'+id,connectTimeout:10000,reconnectPeriod:2000});
-const to=setTimeout(()=>{if(!myId)fail('Server tidak bisa dihubungi, cek internet lalu coba lagi.')},15000);
-cli.on('connect',()=>cli.subscribe(TP+c+'/+',{qos:0},e=>{if(e)return fail('Gagal masuk room');clearTimeout(to);myId=id;ready(c)}));
-cli.on('message',(t,b)=>{const k=t.slice(t.lastIndexOf('/')+1);if(k===myId)return;try{put(k,JSON.parse(b.toString()))}catch(e){}})}
-document.getElementById('bHost').onclick=()=>{const c=Math.random().toString(36).slice(2,6).toUpperCase();kode.value=c;start(c)};
-document.getElementById('bJoin').onclick=()=>start(kode.value);
-document.getElementById('bSolo').onclick=()=>{lob.style.display='none'};
+const to=setTimeout(()=>{if(!myId){fail('Server tidak bisa dihubungi, cek internet lalu coba lagi.');bPlay.disabled=false}},15000);
+cli.on('connect',()=>cli.subscribe(TP+'+',{qos:0},e=>{if(e)return fail('Gagal masuk server');clearTimeout(to);myId=id;lob.style.display='none';lastCnt=-1}));
+cli.on('message',(t,b)=>{const k=t.slice(t.lastIndexOf('/')+1);if(k===myId)return;try{put(k,JSON.parse(b.toString()))}catch(e){}})};
 function net(dt,l){sendT-=dt;if(sendT<=0){sendT=.12;const p=[pos.x,pos.y,pos.z,face,Math.min(l,1)].map(v=>Math.round(v*100)/100);
-put(myId,p);if(cli&&cli.connected)cli.publish(TP+code+'/'+myId,JSON.stringify(p))}
+states[myId]=p;seenAt[myId]=performance.now();if(cli&&cli.connected)cli.publish(TP+myId,JSON.stringify({p,n:myName}))}
 const now=performance.now(),seen={};for(const k in states){if(now-seenAt[k]>4000){delete states[k];continue}if(k===myId)continue;const q=states[k];seen[k]=1;let o=others[k];
-if(!o){let h=0;for(const ch of k)h=h*31+ch.charCodeAt(0)|0;o=others[k]=makeChar(COLS[Math.abs(h)%COLS.length]);o.G.position.set(q[0],q[1],q[2])}
+if(!o){let h=0;for(const ch of k)h=h*31+ch.charCodeAt(0)|0;o=others[k]=makeChar(COLS[Math.abs(h)%COLS.length]);o.G.position.set(q[0],q[1],q[2])}if(o.n!==names[k]){if(o.tag)o.G.remove(o.tag);o.n=names[k];o.tag=tag(o.n);o.G.add(o.tag)}
 o.G.position.lerp(tmp.set(q[0],q[1],q[2]),Math.min(1,dt*10));let a=q[3]-o.G.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));o.G.rotation.y+=a*Math.min(1,dt*10);o.w+=q[4]*dt*12;const s2=Math.sin(o.w)*.5*q[4];o.legs[0].rotation.x=s2;o.legs[1].rotation.x=-s2}
 for(const k in others)if(!seen[k]){S.remove(others[k].G);delete others[k]}
-const n=Math.max(1,Object.keys(states).length);if(n!==lastCnt){lastCnt=n;cnt.textContent='· Room '+code+' · '+n+' pemain'}}
+const n=Math.max(1,Object.keys(states).length);if(n!==lastCnt){lastCnt=n;cnt.textContent='· '+n+' pemain online'}}
 // state
 const pos=new THREE.Vector3(0,H(0,22),22);let vy=0,ground=true,yaw=0,pitch=.3,dist=10,tDist=10,face=0,jumpQ=false,walk=0;
 const K={};addEventListener('keydown',e=>{K[e.code]=1;if(e.code==='Space')jumpQ=true;if(e.code==='KeyV')toggleCam()});addEventListener('keyup',e=>K[e.code]=0);
