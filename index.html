@@ -25,7 +25,7 @@ canvas{position:fixed;inset:0;display:block}
 <button class="btn" id="cam">Kamera</button><button class="btn" id="jump">Lompat</button>
 <div id="jb"></div><div id="jk"></div>
 <div id="lobby"><div><b style="font-size:22px">Pulau Anime</b><button id="bHost">Buat room</button><input id="kode" maxlength="4" placeholder="KODE"><button id="bJoin">Gabung room</button><button id="bSolo">Main sendiri</button><div id="msg"></div></div></div>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);R.shadowMap.enabled=true;document.body.prepend(R.domElement);
@@ -77,24 +77,25 @@ mk(new THREE.BoxGeometry(1.1,.35,1.1),toon(0xff7eb6),0,.55,.05,1.05,head);
 [-.22,.22].forEach(x=>mk(new THREE.BoxGeometry(.15,.3,.05),toon(0x2b2340),x,.02,-.51,0,head));
 const legs=[-.3,.3].map(x=>mk(new THREE.BoxGeometry(.45,.6,.5),toon(0x3d3b6e),x,.3,0,1.06,G));return{G,body,legs,w:0}}
 const me=makeChar(0x6c8cff),P=me.G,body=me.body,legs=me.legs;
-// multiplayer (PeerJS, kode room)
+// multiplayer (server relay MQTT, kode room) — jalan di WiFi beda / data seluler
 const others={},COLS=[0xff6b6b,0xffb84d,0x5cd68a,0x4fc3f7,0xb07aff,0xffe066],tmp=new THREE.Vector3(),cnt=document.getElementById('cnt');
-const PFX='pulauanime-v1-';let peer=null,conns=[],isHost=false,myId=null,code='',states={},seenAt={},sendT=0,lastCnt=-1;
-const lob=document.getElementById('lobby'),msg=document.getElementById('msg');
+const BROKER='wss://broker.emqx.io:8084/mqtt',TP='pulauanime/v1/';
+let cli=null,myId=null,code='',states={},seenAt={},sendT=0,lastCnt=-1;
+const lob=document.getElementById('lobby'),msg=document.getElementById('msg'),kode=document.getElementById('kode');
 function put(k,p){if(Array.isArray(p)&&p.length>=5&&p.every(Number.isFinite)){states[k]=p;seenAt[k]=performance.now()}}
 function ready(c){code=c;lob.style.display='none';lastCnt=-1}
-function fail(t){msg.textContent=t;lob.style.display='flex';if(peer){peer.destroy();peer=null}myId=null;conns=[];isHost=false;states={}}
-function host(){msg.textContent='Membuat room…';const c=Math.random().toString(36).slice(2,6).toUpperCase();peer=new Peer(PFX+c);
-peer.on('open',id=>{isHost=true;myId=id;ready(c)});
-peer.on('connection',cn=>{conns.push(cn);cn.on('data',d=>{if(d)put(cn.peer,d.p)});cn.on('close',()=>{conns=conns.filter(x=>x!==cn);delete states[cn.peer]})});
-peer.on('error',e=>fail('Gagal: '+e.type))}
-function join(c){c=c.trim().toUpperCase();if(c.length<4)return msg.textContent='Masukkan 4 huruf kode room';msg.textContent='Menyambung…';peer=new Peer();
-peer.on('open',id=>{myId=id;const cn=peer.connect(PFX+c);cn.on('open',()=>{conns=[cn];ready(c)});cn.on('data',d=>{if(d&&d.all){states={};for(const k in d.all)put(k,d.all[k])}});cn.on('close',()=>fail('Host keluar dari room'))});
-peer.on('error',e=>fail(e.type==='peer-unavailable'?'Room tidak ditemukan':'Gagal: '+e.type))}
-document.getElementById('bHost').onclick=host;document.getElementById('bJoin').onclick=()=>join(document.getElementById('kode').value);
+function fail(t){msg.textContent=t;lob.style.display='flex';if(cli){cli.end(true);cli=null}myId=null;states={}}
+function start(c){c=c.trim().toUpperCase();if(!/^[A-Z0-9]{4}$/.test(c))return msg.textContent='Kode room harus 4 huruf/angka';if(typeof mqtt==='undefined')return msg.textContent='Gagal memuat, cek internet lalu muat ulang';
+msg.textContent='Menyambung…';const id=Math.random().toString(36).slice(2,10);
+cli=mqtt.connect(BROKER,{clientId:'pa_'+id,connectTimeout:10000,reconnectPeriod:2000});
+const to=setTimeout(()=>{if(!myId)fail('Server tidak bisa dihubungi, cek internet lalu coba lagi.')},15000);
+cli.on('connect',()=>cli.subscribe(TP+c+'/+',{qos:0},e=>{if(e)return fail('Gagal masuk room');clearTimeout(to);myId=id;ready(c)}));
+cli.on('message',(t,b)=>{const k=t.slice(t.lastIndexOf('/')+1);if(k===myId)return;try{put(k,JSON.parse(b.toString()))}catch(e){}})}
+document.getElementById('bHost').onclick=()=>{const c=Math.random().toString(36).slice(2,6).toUpperCase();kode.value=c;start(c)};
+document.getElementById('bJoin').onclick=()=>start(kode.value);
 document.getElementById('bSolo').onclick=()=>{lob.style.display='none'};
-function net(dt,l){sendT-=dt;if(sendT<=0){sendT=.1;const p=[pos.x,pos.y,pos.z,face,Math.min(l,1)].map(v=>Math.round(v*100)/100);
-if(isHost){put(myId,p);const m={all:states};conns.forEach(c=>c.open&&c.send(m))}else if(conns[0]&&conns[0].open)conns[0].send({p})}
+function net(dt,l){sendT-=dt;if(sendT<=0){sendT=.12;const p=[pos.x,pos.y,pos.z,face,Math.min(l,1)].map(v=>Math.round(v*100)/100);
+put(myId,p);if(cli&&cli.connected)cli.publish(TP+code+'/'+myId,JSON.stringify(p))}
 const now=performance.now(),seen={};for(const k in states){if(now-seenAt[k]>4000){delete states[k];continue}if(k===myId)continue;const q=states[k];seen[k]=1;let o=others[k];
 if(!o){let h=0;for(const ch of k)h=h*31+ch.charCodeAt(0)|0;o=others[k]=makeChar(COLS[Math.abs(h)%COLS.length]);o.G.position.set(q[0],q[1],q[2])}
 o.G.position.lerp(tmp.set(q[0],q[1],q[2]),Math.min(1,dt*10));let a=q[3]-o.G.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));o.G.rotation.y+=a*Math.min(1,dt*10);o.w+=q[4]*dt*12;const s2=Math.sin(o.w)*.5*q[4];o.legs[0].rotation.x=s2;o.legs[1].rotation.x=-s2}
