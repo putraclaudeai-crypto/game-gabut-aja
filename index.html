@@ -1417,9 +1417,9 @@ const arr=d.i.map(x=>{if(!x)return null;if(isFish(x[0])){const f=data.fish.find(
 for(const it of[...data.rods.map(id=>[id,1]),...data.fish.map(f=>[f.t,1,f.kg,f.id])]){const k=it[3]||it[0],i=arr.indexOf(null);if(!seen.has(k)&&i>=0)arr[i]=it}
 Bag.load(JSON.stringify({i:arr,h:d.h}));money();cloud()}
 async function api(action,body){const u=firebase.auth().currentUser,g=gen;if(!u||busy)return null;busy=true;
-try{const res=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+await u.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(10000)}),j=await res.json();
+try{const res=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+await u.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(25000)}),j=await res.json();
 if(g!==gen)return null;if(!res.ok){toast(j.error);return null}data=j.state;OWN=new Set(data.clothes||[]);if(action!=='init'&&action!=='outfit')sync();return j}
-catch(e){toast('Server tidak bisa dihubungi');return null}finally{busy=false}}
+catch(e){toast('Server tidak bisa dihubungi ('+(e&&e.name||'error')+')');return null}finally{busy=false}}
 async function load(u){gen++;data=null;tut.stop();busy=false;Bag.load();money();if(!u)return;const g=gen;let layout=null;
 try{const d=await bagRef(u).get();layout=d.exists&&d.data().inv}catch(e){toast('Tas gagal dimuat: '+e.code)}
 if(g!==gen)return;if(await api('init')){Bag.load(layout);applyChar();sync();tut.start(u.uid)}}
