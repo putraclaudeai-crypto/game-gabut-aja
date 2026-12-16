@@ -1403,7 +1403,7 @@ body.fishing #act{right:calc(var(--sr) + var(--pad));bottom:var(--jbot);backgrou
 <script>
 (()=>{const $=i=>document.getElementById(i),rp=n=>'Rp '+n.toLocaleString('id-ID');
 // URL Cloudflare Worker
-const API='https://nongki-kasir.muhammadsaputraa267.workers.dev';
+const API='https://game-gabut-aja-6sfh.vercel.app/api';
 let data=null,busy=false,open=null,state=0,timer=0,tt,spot=null,near=null,from=new THREE.Vector3(),scan=0,gen=0;
 const hud=document.createElement('div');hud.id='rp';$('hint').insertBefore(hud,$('hint').children[1]);
 const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3200)};
