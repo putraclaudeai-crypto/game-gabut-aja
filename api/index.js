@@ -43,9 +43,46 @@ out.sum=sold.reduce((t,f)=>t+Math.round(FISH.find(x=>x[0]===f.t)[3]*f.kg/100)*10
 else if(q.action==='buyc'){const p=CLOTHES[q.id];if(!p)fail('Barang tidak dijual');s.clothes=s.clothes||[];if(s.clothes.includes(q.id))fail('Sudah dimiliki');if(s.money<p)fail('Uang kurang');s.money-=p;s.clothes.push(q.id)}
 else if(q.action==='outfit'){const c=q.c;if(!Array.isArray(c)||(c.length!==15&&c.length!==16))fail('Data karakter salah');const own=s.clothes||[];for(let i=0;i<c.length;i++){const v=c[i];if(!Number.isInteger(v)||v<0)fail('Data karakter salah');if(!(v<OPTN[i]||(COLORI.includes(i)&&v>=CUSTOMC&&v<2*CUSTOMC)))fail('Data karakter salah');if(CLOTHES[i+':'+v]&&!own.includes(i+':'+v))fail('Ada pakaian yang belum dibeli')}s.char=c}
 else if(q.action!=='init')fail('Aksi tidak dikenal');return out}
+// ===== TARUHAN UNO: uang dititip di bets/{mid}, cair kalau mayoritas pemain sepakat siapa pemenangnya =====
+const STAKES=[100000,500000,1000000],DOCS=`projects/${PID}/databases/(default)/documents`,FS='https://firestore.googleapis.com/v1/';
+async function bet(uid,q,H){
+if(!/^[0-9a-f-]{36}$/.test(q.mid||''))fail('Taruhan tidak sah');
+for(let tryNo=0;tryNo<6;tryNo++){
+const docs={},read=async path=>{const r=await fetch(FS+DOCS+'/'+path,{headers:H});if(!r.ok&&r.status!==404)fail('Gagal baca database',500);const d=r.ok?await r.json():null,raw=d&&d.fields&&d.fields.s;return docs[path]={d,v:raw?JSON.parse(raw.stringValue):null,dirty:false}};
+const me=await read('players/'+uid);if(!me.v)fail('Data pemain belum ada');
+const pot=await read('bets/'+q.mid);let b=pot.v;const out={left:0};
+const give=async(id,n)=>{const x=docs['players/'+id]||await read('players/'+id);if(x.v){x.v.money+=n;x.dirty=true}};
+const finish=async(ids,winner)=>{const share=Math.floor(b.amt*Object.keys(b.p).length/ids.length);for(const id of ids)await give(id,share);b.done=1;b.w=winner||''};
+const alive=()=>Object.keys(b.p).filter(id=>!b.q[id]);
+const settle=async()=>{const a=alive(),all=Object.keys(b.p);
+if(!a.length)return finish(all);
+if(a.length===1&&all.length>1)return finish(a,a[0]);
+const n={};for(const id of a)if(b.v[id])n[b.v[id]]=(n[b.v[id]]||0)+1;
+const top=Object.keys(n).find(g=>n[g]>a.length/2);
+if(top){const w=a.find(id=>b.p[id]===top);return finish(w?[w]:a,w)}
+const voted=a.filter(id=>b.v[id]).length;
+if(voted===a.length)return finish(a);
+out.left=a.length-voted};
+if(q.action==='bet'){
+if(!STAKES.includes(q.amt)||typeof q.gid!=='string'||!q.gid||q.gid.length>64)fail('Taruhan tidak sah');
+if(!b)b={amt:q.amt,at:Date.now(),p:{},v:{},q:{},done:0};
+if(!b.p[uid]){if(b.done||b.amt!==q.amt||Object.keys(b.p).length>=4||Object.values(b.p).includes(q.gid))fail('Taruhan tidak bisa dipasang');
+if(me.v.money<q.amt)fail('Uang kurang');me.v.money-=q.amt;me.dirty=true;b.p[uid]=q.gid;pot.dirty=true}}
+else if(b&&b.p[uid]&&!b.done){
+if(q.action==='betquit'){b.q[uid]=1;delete b.v[uid];pot.dirty=true;await settle()}
+else if(q.action==='betwin'){if(!b.q[uid]){b.v[uid]=String(q.wid).slice(0,64);pot.dirty=true;await settle()}}
+else if(Date.now()-b.at>18e5){const a=alive(),c=[...new Set(a.map(id=>b.v[id]).filter(Boolean))],w=c.length===1&&a.find(id=>b.p[id]===c[0]);
+await finish(w?[w]:a.length?a:Object.keys(b.p),w);pot.dirty=true}}
+if(pot.dirty)pot.v=b;
+out.won=!!(b&&b.done&&b.w===uid);
+const writes=Object.entries(docs).filter(([,x])=>x.dirty).map(([path,x])=>({update:{name:DOCS+'/'+path,fields:{s:{stringValue:JSON.stringify(x.v)}}},currentDocument:x.d?{updateTime:x.d.updateTime}:{exists:false}}));
+if(writes.length){const w=await fetch(FS+DOCS+':commit',{method:'POST',headers:H,body:JSON.stringify({writes})});if(!w.ok){await new Promise(r=>setTimeout(r,150+Math.random()*350));continue}}
+return{state:me.v,...out}}
+fail('Sedang sibuk, coba lagi',409)}
 const W={async fetch(req,env){if(req.method==='OPTIONS')return new Response(null,{headers:CORS});
 try{if(req.method!=='POST')fail('Server aktif',405);
 const uid=await user((req.headers.get('Authorization')||'').slice(7)),q=await req.json(),H={Authorization:'Bearer '+await access(env)};
+if(['bet','betwin','betquit','betback'].includes(q.action))return Response.json(await bet(uid,q,H),{headers:CORS});
 const url=`https://firestore.googleapis.com/v1/projects/${PID}/databases/(default)/documents/players/${uid}`;
 const g=await fetch(url,{headers:H});if(!g.ok&&g.status!==404)fail('Gagal baca database',500);
 const doc=g.ok?await g.json():null,raw=doc&&doc.fields&&doc.fields.s;
@@ -56,4 +93,3 @@ const w=await fetch(url+'?'+pre,{method:'PATCH',headers:H,body:JSON.stringify({f
 return Response.json({state:s,...out},{headers:CORS})}
 catch(e){return Response.json({error:e.message},{status:e.c||500,headers:CORS})}}};
 export default req=>W.fetch(req,process.env);
-  
